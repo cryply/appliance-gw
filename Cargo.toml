@@ -1,0 +1,18 @@
+[package]
+name = "appliance-gw"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+description = "Sensor gateway for the yocto-rust-appliance image: status page, Prometheus metrics and a health endpoint"
+license = "MIT"
+repository = "https://github.com/cryply/appliance-gw"
+
+[dependencies]
+tiny_http = "0.12"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
