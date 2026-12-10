@@ -29,13 +29,16 @@ const BIT_CLEAN_SESSION: u8 = 1;
 
 const MQTT_VER: u8 = 4;
 
+pub const PINGREQ: [u8; 2] = [0xC0, 0x00];
+pub const DISCONNECT: [u8; 2] = [0xE0, 0x00];
+
 use std::io::{self, Read, Write};
 
 use std::net::{SocketAddr, TcpStream};
 
 use std::time::Duration;
 
-pub fn connect(addr: &str, c: &Connect, timeout: Duration) -> io::Result<TcpStream> {
+pub fn connect(addr: &str, c: &Connect, timeout: Duration) -> io::Result<Client> {
     let sadr: SocketAddr = addr
         .parse()
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
@@ -51,7 +54,9 @@ pub fn connect(addr: &str, c: &Connect, timeout: Duration) -> io::Result<TcpStre
             "broker refused connection: code {code}"
         )));
     }
-    Ok(stream)
+
+    Ok(Client { stream })
+    // Ok(stream)
 }
 
 /// MQTT 3.1.1, 3.2: read a CONNACK and return its return code (0 = accepted).
@@ -154,6 +159,42 @@ pub fn encode_connect(c: &Connect, out: &mut Vec<u8>) {
     // out.push(buf_len as u8);
     encode_remaining_length(buf_len, out);
     out.extend_from_slice(&buf);
+}
+
+/*
+PUBLISH (3.3): байт 0x30 (с retain 0x31), длина, тема через encode_bytes, а дальше просто байты сообщения, без префикса длины. Для QoS 0 идентификатора пакета нет;
+
+*/
+
+/// MQTT 3.1.1, 3.3: PUBLISH with QoS 0 (no packet identifier).
+pub fn encode_publish(topic: &str, payload: &[u8], retain: bool, out: &mut Vec<u8>) {
+    let publish_byte = 0x30 | u8::from(retain);
+    let mut temp_buf = Vec::new();
+    encode_bytes(topic, &mut temp_buf);
+    temp_buf.extend_from_slice(payload);
+    out.push(publish_byte);
+    encode_remaining_length(temp_buf.len(), out);
+    out.extend_from_slice(&temp_buf);
+}
+
+pub struct Client {
+    stream: TcpStream,
+}
+
+impl Client {
+    pub fn publish(&mut self, topic: &str, payload: &[u8], retain: bool) -> io::Result<()> {
+        let mut buf = Vec::new();
+        encode_publish(topic, payload, retain, &mut buf);
+        self.stream.write_all(&buf)
+    }
+
+    pub fn ping(&mut self) -> io::Result<()> {
+        self.stream.write_all(&PINGREQ)
+    }
+
+    pub fn disconnect(mut self) -> io::Result<()> {
+        self.stream.write_all(&DISCONNECT)
+    }
 }
 
 #[cfg(test)]
@@ -481,4 +522,76 @@ mod connack_tests {
         let _stream = connect("192.168.148.141:1883", &c, Duration::from_secs(5)).unwrap();
         eprintln!("CONNACK ok");
     }
+}
+
+#[cfg(test)]
+mod publish_tests {
+    use super::*;
+
+    fn publish(topic: &str, payload: &[u8], retain: bool) -> Vec<u8> {
+        let mut out = Vec::new();
+        encode_publish(topic, payload, retain, &mut out);
+        out
+    }
+
+    #[test]
+    fn publish_minimal() {
+        assert_eq!(
+            publish("a/b", b"hi", false),
+            vec![
+                0x30, 0x07, // PUBLISH QoS 0, remaining length 7
+                0x00, 0x03, 0x61, 0x2F, 0x62, // topic "a/b"
+                0x68, 0x69, // payload "hi", no length prefix
+            ]
+        );
+    }
+
+    #[test]
+    fn publish_retain_sets_bit_0() {
+        assert_eq!(publish("a/b", b"hi", true)[0], 0x31);
+    }
+
+    #[test]
+    fn publish_empty_payload() {
+        // An empty retained message deletes the retained message on the broker.
+        assert_eq!(publish("t", b"", true), vec![0x31, 0x03, 0x00, 0x01, 0x74]);
+    }
+
+    #[test]
+    fn publish_long_payload_uses_two_byte_length() {
+        let payload = vec![0x41u8; 200];
+        let out = publish("t", &payload, false);
+        // remaining length = 2 + 1 + 200 = 203 -> [0xCB, 0x01]
+        assert_eq!(&out[..3], &[0x30, 0xCB, 0x01]);
+        assert_eq!(out.len(), 3 + 203);
+    }
+
+    #[test]
+    fn fixed_packets() {
+        assert_eq!(PINGREQ, [0xC0, 0x00]);
+        assert_eq!(DISCONNECT, [0xE0, 0x00]);
+    }
+}
+
+#[test]
+#[ignore]
+fn live_publish_and_disconnect() {
+    let pass = std::env::var("MQTT_PASS").expect("set MQTT_PASS");
+    let topic = "appliance/test/availability";
+    let c = Connect {
+        client_id: "appliance-gw-test",
+        keep_alive_secs: 60,
+        username: Some("appliance"),
+        password: Some(pass.as_bytes()),
+        will: Some(Will {
+            topic,
+            message: b"offline",
+            retain: true,
+        }),
+    };
+    let mut client = connect("192.168.148.141:1883", &c, Duration::from_secs(5)).unwrap();
+    client.publish(topic, b"online", true).unwrap();
+    client.ping().unwrap();
+    client.disconnect().unwrap();
+    eprintln!("published online, disconnected");
 }
