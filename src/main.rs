@@ -7,6 +7,7 @@
 //!   GW_ROOT          root for /proc, /sys and /etc/os-release, default /
 //!                    (only useful for tests and development)
 
+mod config;
 mod mqtt;
 mod render;
 mod sensors;
