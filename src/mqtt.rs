@@ -590,7 +590,7 @@ fn live_publish_and_disconnect() {
             retain: true,
         }),
     };
-    
+
     let host = std::env::var("MQTT_HOST").expect("set MQTT_HOST, e.g. 192.168.1.10:1883");
     let mut client = connect(&host, &c, Duration::from_secs(5)).unwrap();
 

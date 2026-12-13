@@ -11,9 +11,7 @@ pub struct MqttConfig {
 /// None when GW_MQTT_HOST is not set: MQTT is optional, the device works without it.
 /// `get` looks up a variable; main passes |k| std::env::var(k).ok().
 pub fn mqtt_config(get: impl Fn(&str) -> Option<String>) -> Option<MqttConfig> {
-    let Some(host) = get("GW_MQTT_HOST") else {
-        return None;
-    };
+    let host = get("GW_MQTT_HOST")?;
 
     let client_id: String = get("GW_MQTT_CLIENT_ID").unwrap_or("appliance-gw".to_owned());
 

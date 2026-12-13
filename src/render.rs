@@ -48,6 +48,31 @@ pub fn health_json(h: &Health, info: &Info) -> String {
     )
 }
 
+fn json_num(v: Option<f64>) -> String {
+    match v {
+        Some(x) => x.to_string(),
+        None => "null".to_string(),
+    }
+}
+
+/// JSON published to appliance/<id>/state.
+/// Missing values are JSON null, so Home Assistant shows them as unknown.
+pub fn state_json(state: &State) -> String {
+    let load1 = json_num(state.reading.load.map(|l| l.one));
+    let load5 = json_num(state.reading.load.map(|l| l.five));
+    let load15 = json_num(state.reading.load.map(|l| l.fifteen));
+
+    let memtotal = json_num(state.reading.memory.map(|l| l.total_bytes as f64));
+    let mem_avail = json_num(state.reading.memory.map(|l| l.available_bytes as f64));
+
+    let cpu_temp = json_num(state.reading.cpu_temp_celsius);
+    let samples = state.samples_total;
+
+    format!(
+        r#"{{"load1":{load1},"load5":{load5},"load15":{load15},"mem_total":{memtotal},"mem_available":{mem_avail},"cpu_temp":{cpu_temp},"samples":{samples}}}"#
+    )
+}
+
 pub fn metrics(state: &State, info: &Info) -> String {
     let mut out = String::new();
     gauge_header(
@@ -269,5 +294,26 @@ mod tests {
         assert!(page.contains("<b>0.1.0</b>"));
         assert!(page.contains("&lt;b&gt;x&lt;/b&gt;"));
         assert!(page.contains("n/a"));
+    }
+
+    #[test]
+    fn state_json_all_values() {
+        let mut s = state(Some(1.0));
+        s.reading.cpu_temp_celsius = Some(45.5);
+        assert_eq!(
+        state_json(&s),
+        "{\"load1\":0.5,\"load5\":0.25,\"load15\":0.125,\"mem_total\":2048,\"mem_available\":1024,\"cpu_temp\":45.5,\"samples\":3}"
+    );
+    }
+
+    #[test]
+    fn state_json_missing_values_are_null() {
+        let mut s = state(None);
+        s.reading.load = None;
+        s.reading.memory = None;
+        assert_eq!(
+        state_json(&s),
+        "{\"load1\":null,\"load5\":null,\"load15\":null,\"mem_total\":null,\"mem_available\":null,\"cpu_temp\":null,\"samples\":3}"
+    );
     }
 }
