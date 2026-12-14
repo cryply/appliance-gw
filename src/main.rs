@@ -14,6 +14,7 @@ mod sensors;
 
 use render::{Health, Info, State};
 use std::env;
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -24,6 +25,62 @@ struct Shared {
     reading: sensors::Reading,
     samples_total: u64,
     last_sample: Option<Instant>,
+}
+
+/// Connect, announce online, publish state every interval.
+/// Returns only on error (broker gone, network down).
+fn mqtt_session(
+    cfg: &config::MqttConfig,
+    password: Option<&[u8]>,
+    shared: &Mutex<Shared>,
+    interval_secs: u64,
+) -> std::io::Result<()> {
+    let availability_topic = format!("appliance/{}/availability", cfg.client_id);
+    let state_topic = format!("appliance/{}/state", cfg.client_id);
+
+    let c = mqtt::Connect {
+        client_id: &cfg.client_id,
+        keep_alive_secs: 60,
+        password,
+        username: cfg.username.as_deref(),
+        will: Some(mqtt::Will {
+            topic: &availability_topic,
+            message: b"offline",
+            retain: true,
+        }),
+    };
+
+    let mut client = mqtt::connect(&cfg.host, &c, Duration::from_secs(5))?;
+    client.publish(&availability_topic, b"online", true)?;
+
+    loop {
+        let state = snapshot(shared);
+        let json = render::state_json(&state);
+        client.publish(&state_topic, json.as_bytes(), false)?;
+        thread::sleep(Duration::from_secs(interval_secs));
+    }
+}
+
+fn start_mqtt(shared: &Arc<Mutex<Shared>>, interval_secs: u64) {
+    if let Some(cfg) = config::mqtt_config(|k| env::var(k).ok()) {
+        let password: Option<Vec<u8>> = match &cfg.password_file {
+            None => None,
+            Some(path) => match config::read_password(Path::new(path)) {
+                Ok(p) => Some(p),
+                Err(e) => {
+                    eprintln!("appliance-gw: cannot read MQTT password {path}: {e}; MQTT disabled");
+                    return;
+                }
+            },
+        };
+        let shared = Arc::clone(shared);
+        thread::spawn(move || loop {
+            if let Err(e) = mqtt_session(&cfg, password.as_deref(), &shared, interval_secs) {
+                eprintln!("appliance-gw: mqtt: {e}; reconnecting in 10 s");
+            }
+            thread::sleep(Duration::from_secs(10));
+        });
+    }
 }
 
 fn main() {
@@ -63,6 +120,8 @@ fn main() {
             thread::sleep(Duration::from_secs(interval_secs));
         });
     }
+
+    start_mqtt(&shared, interval_secs);
 
     let server = match Server::http(&listen) {
         Ok(s) => s,
