@@ -34,9 +34,11 @@ fn mqtt_session(
     password: Option<&[u8]>,
     shared: &Mutex<Shared>,
     interval_secs: u64,
+    firmware_version: &str,
 ) -> std::io::Result<()> {
     let availability_topic = format!("appliance/{}/availability", cfg.client_id);
     let state_topic = format!("appliance/{}/state", cfg.client_id);
+    let discovery_topic = format!("homeassistant/device/appliance-{}/config", cfg.client_id);
 
     let c = mqtt::Connect {
         client_id: &cfg.client_id,
@@ -51,6 +53,11 @@ fn mqtt_session(
     };
 
     let mut client = mqtt::connect(&cfg.host, &c, Duration::from_secs(5))?;
+    // Retained, so Home Assistant finds the device again after its own restart.
+    // Re-sent on every connect: after an update the new firmware version shows up.
+    let discovery =
+        render::discovery_json(&cfg.client_id, firmware_version, env!("CARGO_PKG_VERSION"));
+    client.publish(&discovery_topic, discovery.as_bytes(), true)?;
     client.publish(&availability_topic, b"online", true)?;
 
     loop {
@@ -61,7 +68,7 @@ fn mqtt_session(
     }
 }
 
-fn start_mqtt(shared: &Arc<Mutex<Shared>>, interval_secs: u64) {
+fn start_mqtt(shared: &Arc<Mutex<Shared>>, interval_secs: u64, firmware_version: String) {
     if let Some(cfg) = config::mqtt_config(|k| env::var(k).ok()) {
         let password: Option<Vec<u8>> = match &cfg.password_file {
             None => None,
@@ -75,7 +82,13 @@ fn start_mqtt(shared: &Arc<Mutex<Shared>>, interval_secs: u64) {
         };
         let shared = Arc::clone(shared);
         thread::spawn(move || loop {
-            if let Err(e) = mqtt_session(&cfg, password.as_deref(), &shared, interval_secs) {
+            if let Err(e) = mqtt_session(
+                &cfg,
+                password.as_deref(),
+                &shared,
+                interval_secs,
+                &firmware_version,
+            ) {
                 eprintln!("appliance-gw: mqtt: {e}; reconnecting in 10 s");
             }
             thread::sleep(Duration::from_secs(10));
@@ -121,7 +134,7 @@ fn main() {
         });
     }
 
-    start_mqtt(&shared, interval_secs);
+    start_mqtt(&shared, interval_secs, info.firmware_version.clone());
 
     let server = match Server::http(&listen) {
         Ok(s) => s,

@@ -73,6 +73,44 @@ pub fn state_json(state: &State) -> String {
     )
 }
 
+/// Home Assistant MQTT device discovery (published retained to
+/// homeassistant/device/appliance-<client_id>/config). One message describes the
+/// device and all its sensors; HA creates them without manual setup.
+/// Sensor values come from the state topic, availability from the will topic.
+pub fn discovery_json(client_id: &str, firmware_version: &str, gw_version: &str) -> String {
+    let id = json_escape(client_id);
+    let fw = json_escape(firmware_version);
+    let sensor = |key: &str, name: &str, extra: &str| {
+        format!(
+            r#""{key}":{{"platform":"sensor","name":"{name}","unique_id":"appliance_{id}_{key}","value_template":"{{{{ value_json.{key} }}}}","state_class":"measurement"{extra}}}"#
+        )
+    };
+    let components = [
+        sensor("load1", "Load 1 min", ""),
+        sensor("load5", "Load 5 min", ""),
+        sensor("load15", "Load 15 min", ""),
+        sensor(
+            "mem_available",
+            "Memory available",
+            r#","device_class":"data_size","unit_of_measurement":"B","suggested_unit_of_measurement":"MiB""#,
+        ),
+        sensor(
+            "mem_total",
+            "Memory total",
+            r#","device_class":"data_size","unit_of_measurement":"B","suggested_unit_of_measurement":"MiB""#,
+        ),
+        sensor(
+            "cpu_temp",
+            "CPU temperature",
+            r#","device_class":"temperature","unit_of_measurement":"\u00b0C""#,
+        ),
+    ]
+    .join(",");
+    format!(
+        r#"{{"device":{{"identifiers":["appliance_{id}"],"name":"Appliance {id}","manufacturer":"yocto-rust-appliance","model":"appliance-gw","sw_version":"{fw}"}},"origin":{{"name":"appliance-gw","sw_version":"{gw_version}","support_url":"https://github.com/cryply/appliance-gw"}},"availability_topic":"appliance/{id}/availability","state_topic":"appliance/{id}/state","components":{{{components}}}}}"#
+    )
+}
+
 pub fn metrics(state: &State, info: &Info) -> String {
     let mut out = String::new();
     gauge_header(
@@ -315,5 +353,23 @@ mod tests {
         state_json(&s),
         "{\"load1\":null,\"load5\":null,\"load15\":null,\"mem_total\":null,\"mem_available\":null,\"cpu_temp\":null,\"samples\":3}"
     );
+    }
+    #[test]
+    fn discovery_is_valid_shape() {
+        let d = discovery_json("dev", "0.1.0", "0.2.0");
+        assert!(d.starts_with('{') && d.ends_with('}'));
+        assert!(d.contains(r#""identifiers":["appliance_dev"]"#));
+        assert!(d.contains(r#""sw_version":"0.1.0""#));
+        assert!(d.contains(r#""state_topic":"appliance/dev/state""#));
+        assert!(d.contains(r#""availability_topic":"appliance/dev/availability""#));
+        assert!(d.contains(r#""value_template":"{{ value_json.load1 }}""#));
+        assert!(d.contains(r#""unique_id":"appliance_dev_cpu_temp""#));
+        assert!(d.is_ascii());
+    }
+
+    #[test]
+    fn discovery_escapes_strings() {
+        let d = discovery_json("dev", "1\"2", "0.2.0");
+        assert!(d.contains(r#""sw_version":"1\"2""#));
     }
 }

@@ -161,11 +161,6 @@ pub fn encode_connect(c: &Connect, out: &mut Vec<u8>) {
     out.extend_from_slice(&buf);
 }
 
-/*
-PUBLISH (3.3): байт 0x30 (с retain 0x31), длина, тема через encode_bytes, а дальше просто байты сообщения, без префикса длины. Для QoS 0 идентификатора пакета нет;
-
-*/
-
 /// MQTT 3.1.1, 3.3: PUBLISH with QoS 0 (no packet identifier).
 pub fn encode_publish(topic: &str, payload: &[u8], retain: bool, out: &mut Vec<u8>) {
     let publish_byte = 0x30 | u8::from(retain);
