@@ -11,6 +11,7 @@ mod config;
 mod mqtt;
 mod render;
 mod sensors;
+mod hwmon;
 
 use render::{Health, Info, State};
 use std::env;

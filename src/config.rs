@@ -22,7 +22,7 @@ pub fn mqtt_config(get: impl Fn(&str) -> Option<String>) -> Option<MqttConfig> {
         client_id,
         username,
         password_file,
-    });
+    })
 }
 
 /// Read the password from a file and drop the trailing newline that editors add.
