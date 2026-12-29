@@ -4,6 +4,8 @@
 use std::fs;
 use std::path::Path;
 
+use crate::hwmon::{read_temps, TempSensor};
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LoadAvg {
     pub one: f64,
@@ -23,6 +25,7 @@ pub struct Reading {
     pub memory: Option<Memory>,
     /// None when the board has no thermal sensor (typical for QEMU).
     pub cpu_temp_celsius: Option<f64>,
+    pub temps: Vec<TempSensor>,
 }
 
 pub fn parse_loadavg(text: &str) -> Option<LoadAvg> {
@@ -84,6 +87,7 @@ pub fn read_all(root: &Path) -> Reading {
         load: read("proc/loadavg").as_deref().and_then(parse_loadavg),
         memory: read("proc/meminfo").as_deref().and_then(parse_meminfo),
         cpu_temp_celsius: read_cpu_temp(&root.join("sys/class/thermal")),
+        temps: read_temps(&root.join("sys/class/hwmon")),
     }
 }
 

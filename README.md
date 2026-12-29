@@ -13,17 +13,31 @@ Every few seconds it samples load average, memory and CPU temperature from
 The health endpoint is what the appliance uses after an A/B update to decide
 whether the new slot is good or the system rolls back.
 
-MQTT publishing (to Mosquitto / Home Assistant) is planned.
+## MQTT / Home Assistant
+
+When `GW_MQTT_HOST` is set the gateway also publishes to an MQTT broker:
+
+- `appliance/{client_id}/availability` — retained `online` on connect; the
+  broker marks the device offline via the will message if the connection drops
+- `appliance/{client_id}/state` — non-retained JSON with load, memory, CPU
+  temperature and hwmon disk temperatures, published every interval
+- `homeassistant/device/appliance-{client_id}/config` — retained Home
+  Assistant discovery message; re-published whenever the set of hwmon sensors
+  changes (e.g. a disk is hot-plugged)
 
 ## Configuration
 
 Environment variables:
 
-| Variable           | Default        | Meaning                                    |
-|--------------------|----------------|--------------------------------------------|
-| `GW_LISTEN`        | `0.0.0.0:8080` | address to bind                            |
-| `GW_INTERVAL_SECS` | `5`            | sampling interval                          |
-| `GW_ROOT`          | `/`            | root for /proc, /sys and /etc/os-release   |
+| Variable            | Default         | Meaning                                    |
+|---------------------|-----------------|--------------------------------------------|
+| `GW_LISTEN`         | `0.0.0.0:8080` | address to bind                             |
+| `GW_INTERVAL_SECS`  | `5`             | sampling interval                            |
+| `GW_ROOT`           | `/`             | root for /proc, /sys and /etc/os-release    |
+| `GW_MQTT_HOST`      | _(unset)_       | broker as `host:port`; unset disables MQTT   |
+| `GW_MQTT_CLIENT_ID` | `appliance-gw`  | client id; must differ between devices       |
+| `GW_MQTT_USER`      | _(unset)_       | MQTT username                                |
+| `GW_MQTT_PASS_FILE` | _(unset)_       | path to a file containing the MQTT password  |
 
 ## Development
 

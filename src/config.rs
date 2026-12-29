@@ -17,8 +17,8 @@ pub fn mqtt_config(get: impl Fn(&str) -> Option<String>) -> Option<MqttConfig> {
 
     let username = get("GW_MQTT_USER");
     let password_file = get("GW_MQTT_PASS_FILE");
-    return Some(MqttConfig {
-        host: host,
+    Some(MqttConfig {
+        host,
         client_id,
         username,
         password_file,

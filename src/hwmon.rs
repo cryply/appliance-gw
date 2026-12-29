@@ -3,7 +3,7 @@ use std::fs::{self, File};
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TempSensor {
     pub id: String,    // stable, for MQTT/HA: "disk_wd_test0001", "coretemp"
     pub label: String, // for humans: "Disk WD-TEST0001", "coretemp"
@@ -27,7 +27,7 @@ fn child_dirs(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
     let mut dirs = Vec::new();
     for entry in fs::read_dir(dir)? {
         let Ok(entry) = entry else { continue };
-       
+
         if entry.path().is_dir() {
             dirs.push(entry.path());
         }
@@ -58,8 +58,7 @@ pub fn read_serial(path: &Path) -> Option<String> {
             .trim_matches(|c: char| c.is_whitespace() || c == '\0')
             .to_owned();
 
-
-        if serial.is_empty(){
+        if serial.is_empty() {
             return None;
         }
         return Some(serial);
@@ -128,7 +127,7 @@ pub fn read_temps(root: &Path) -> Vec<TempSensor> {
             return ret;
         };
     };
-  
+
     ret
 }
 
@@ -253,8 +252,4 @@ mod tests {
             println!("{:<24} {:<28} {:6.1}", t.id, t.label, t.celsius);
         }
     }
-
-
 }
-
-

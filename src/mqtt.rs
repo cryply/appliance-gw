@@ -1,6 +1,3 @@
-// TODO: remove once main.rs uses the MQTT client
-#![allow(dead_code)]
-
 /*
 
 &str    -> String  | String::from(s) or s.to_string() or s.to_owned()
@@ -30,6 +27,10 @@ const BIT_CLEAN_SESSION: u8 = 1;
 const MQTT_VER: u8 = 4;
 
 pub const PINGREQ: [u8; 2] = [0xC0, 0x00];
+// Not used by the gateway loop: publishing state every interval is the
+// keep-alive, and a broken connection is handled by reconnecting. Kept for
+// the live tests and future use (commands, graceful shutdown).
+#[allow(dead_code)]
 pub const DISCONNECT: [u8; 2] = [0xE0, 0x00];
 
 use std::io::{self, Read, Write};
@@ -183,10 +184,13 @@ impl Client {
         self.stream.write_all(&buf)
     }
 
+    // Same reason as DISCONNECT: exercised by the live tests, not by the loop.
+    #[allow(dead_code)]
     pub fn ping(&mut self) -> io::Result<()> {
         self.stream.write_all(&PINGREQ)
     }
 
+    #[allow(dead_code)]
     pub fn disconnect(mut self) -> io::Result<()> {
         self.stream.write_all(&DISCONNECT)
     }

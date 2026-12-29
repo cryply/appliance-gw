@@ -8,10 +8,10 @@
 //!                    (only useful for tests and development)
 
 mod config;
+mod hwmon;
 mod mqtt;
 mod render;
 mod sensors;
-mod hwmon;
 
 use render::{Health, Info, State};
 use std::env;
@@ -41,9 +41,14 @@ fn mqtt_session(
     let state_topic = format!("appliance/{}/state", cfg.client_id);
     let discovery_topic = format!("homeassistant/device/appliance-{}/config", cfg.client_id);
 
+    // The broker drops us if nothing is sent for keep_alive seconds. Every
+    // publish counts as activity, so keep_alive must outlast two publish
+    // intervals even when the sampling interval is long.
+    let keep_alive_secs = (60).max(interval_secs.saturating_mul(2)) as u16;
+
     let c = mqtt::Connect {
         client_id: &cfg.client_id,
-        keep_alive_secs: 60,
+        keep_alive_secs,
         password,
         username: cfg.username.as_deref(),
         will: Some(mqtt::Will {
@@ -54,15 +59,28 @@ fn mqtt_session(
     };
 
     let mut client = mqtt::connect(&cfg.host, &c, Duration::from_secs(5))?;
-    // Retained, so Home Assistant finds the device again after its own restart.
-    // Re-sent on every connect: after an update the new firmware version shows up.
-    let discovery =
-        render::discovery_json(&cfg.client_id, firmware_version, env!("CARGO_PKG_VERSION"));
-    client.publish(&discovery_topic, discovery.as_bytes(), true)?;
     client.publish(&availability_topic, b"online", true)?;
+
+    // Ids of the hwmon sensors in the last discovery message. None until the
+    // first publish; hwmon devices appear asynchronously (a disk plugged in
+    // later shows up under /sys/class/hwmon), so we re-publish whenever the
+    // set changes. Discovery is retained: HA finds the device after its own
+    // restart and the new firmware version shows up after an update.
+    let mut announced: Option<Vec<String>> = None;
 
     loop {
         let state = snapshot(shared);
+        let temps: Vec<String> = state.reading.temps.iter().map(|t| t.id.clone()).collect();
+        if announced.as_ref() != Some(&temps) {
+            let discovery = render::discovery_json(
+                &cfg.client_id,
+                firmware_version,
+                env!("CARGO_PKG_VERSION"),
+                &state.reading.temps,
+            );
+            client.publish(&discovery_topic, discovery.as_bytes(), true)?;
+            announced = Some(temps);
+        }
         let json = render::state_json(&state);
         client.publish(&state_topic, json.as_bytes(), false)?;
         thread::sleep(Duration::from_secs(interval_secs));
